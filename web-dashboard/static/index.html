@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SHMS Telemetry Command — Node 01</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8;
+      --green: #10b981; --amber: #f59e0b; --red: #ef4444; --blue: #3b82f6;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1180px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 1.35rem; letter-spacing: 0.4px; }
+    .subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 10px; }
+    .badge { padding: 6px 12px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; background: var(--card); border: 1px solid var(--border); }
+    .ok { color: var(--green); border-color: rgba(16,185,129,0.4); }
+    .warn { color: var(--amber); border-color: rgba(245,158,11,0.4); }
+    .err { color: var(--red); border-color: rgba(239,68,68,0.4); }
+    .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; margin-bottom: 18px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .card h2 { margin: 0 0 12px 0; font-size: 0.95rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .kpi { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+    .kpi-label { font-size: 0.75rem; color: var(--muted); }
+    .kpi-val { font-size: 1.25rem; font-weight: 700; margin-top: 4px; color: var(--blue); }
+    .kpi-sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .pill { padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.72rem; }
+    .pill-primary { background: rgba(16,185,129,0.18); color: var(--green); }
+    .pill-backup { background: rgba(245,158,11,0.18); color: var(--amber); }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>SHMS Structural Vibration Monitor — <span id="node-title">node01</span></h1>
+      <div class="subtitle">Edge DSP (ESP32 1kHz FFT) → Raspberry Pi Gateway → Dual-Broker MQTT</div>
+    </div>
+    <div class="badges">
+      <div class="badge" id="badge-gw">GATEWAY: UNKNOWN</div>
+      <div class="badge" id="badge-route">RUTE: WAITING</div>
+      <div class="badge" id="badge-pri">PRIMARY: OFF</div>
+      <div class="badge" id="badge-bak">BACKUP CLOUD: OFF</div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Spektrum Puncak Dominan — Event #<span id="ev-num">-</span></h2>
+      <canvas id="fftChart" height="150"></canvas>
+    </div>
+    <div class="card">
+      <h2>Ringkasan Puncak Utama (Rank 1)</h2>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-label">Sumbu X (P1)</div><div class="kpi-val" id="kpi-x">- Hz</div><div class="kpi-sub" id="sub-x">SNR: -</div></div>
+        <div class="kpi"><div class="kpi-label">Sumbu Y (P1)</div><div class="kpi-val" id="kpi-y">- Hz</div><div class="kpi-sub" id="sub-y">SNR: -</div></div>
+        <div class="kpi"><div class="kpi-label">Sumbu Z (P1)</div><div class="kpi-val" id="kpi-z">- Hz</div><div class="kpi-sub" id="sub-z">SNR: -</div></div>
+      </div>
+      <p style="color:var(--muted); font-size:0.8rem; margin-top:14px; line-height:1.5;">
+        Dashboard ini terhubung secara paralel ke <strong>Broker Primary</strong> dan <strong>EMQX Cloud Backup</strong>. Saat server utama dimatikan, pembaruan grafik tetap berjalan otomatis melalui jalur cadangan TLS 8883.
+      </p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Riwayat Telemetri Terbaru (SQLite Persistent Log)</h2>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Event</th><th>Waktu (UTC)</th><th>Sumbu</th><th>Rank</th>
+            <th>Frekuensi (Hz)</th><th>FFT Mag</th><th>SNR</th><th>Rute Aktif</th>
+          </tr>
+        </thead>
+        <tbody id="log-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  const ctx = document.getElementById('fftChart').getContext('2d');
+  const chart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: ['Sumbu X', 'Sumbu Y', 'Sumbu Z'],
+      datasets: [
+        { label: 'Peak 1 (Hz)', data: [0, 0, 0], backgroundColor: '#3b82f6' },
+        { label: 'Peak 2 (Hz)', data: [0, 0, 0], backgroundColor: '#10b981' },
+        { label: 'Peak 3 (Hz)', data: [0, 0, 0], backgroundColor: '#f59e0b' }
+      ]
+    },
+    options: {
+      responsive: true,
+      scales: {
+        y: { beginAtZero: true, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } },
+        x: { grid: { display: false }, ticks: { color: '#f1f5f9' } }
+      },
+      plugins: { legend: { labels: { color: '#f1f5f9' } } }
+    }
+  });
+
+  let activeEventId = null;
+  let peaks = { X: [0, 0, 0], Y: [0, 0, 0], Z: [0, 0, 0] };
+
+  function updateBadges(st) {
+    if (!st) return;
+    const gw = document.getElementById('badge-gw');
+    gw.textContent = `GATEWAY: ${st.gateway_status.toUpperCase()}`;
+    gw.className = 'badge ' + (st.gateway_status === 'online' ? 'ok' : 'err');
+
+    const rt = document.getElementById('badge-route');
+    rt.textContent = `RUTE: ${st.active_route}`;
+    rt.className = 'badge ' + (st.active_route === 'PRIMARY' ? 'ok' : (st.active_route === 'BACKUP' ? 'warn' : ''));
+
+    const pri = document.getElementById('badge-pri');
+    pri.textContent = `PRIMARY: ${st.primary_connected ? 'LINKED' : 'DOWN'}`;
+    pri.className = 'badge ' + (st.primary_connected ? 'ok' : 'err');
+
+    const bak = document.getElementById('badge-bak');
+    bak.textContent = `BACKUP CLOUD: ${st.backup_connected ? 'LINKED' : 'DOWN'}`;
+    bak.className = 'badge ' + (st.backup_connected ? 'ok' : 'err');
+  }
+
+  function applyPoint(d) {
+    if (activeEventId !== d.event_id) {
+      activeEventId = d.event_id;
+      peaks = { X: [0, 0, 0], Y: [0, 0, 0], Z: [0, 0, 0] };
+      document.getElementById('ev-num').textContent = activeEventId;
+    }
+    if (peaks[d.axis] && d.peak_rank >= 1 && d.peak_rank <= 3) {
+      peaks[d.axis][d.peak_rank - 1] = d.freq_dom_hz;
+    }
+    chart.data.datasets[0].data = [peaks.X[0], peaks.Y[0], peaks.Z[0]];
+    chart.data.datasets[1].data = [peaks.X[1], peaks.Y[1], peaks.Z[1]];
+    chart.data.datasets[2].data = [peaks.X[2], peaks.Y[2], peaks.Z[2]];
+    chart.update();
+
+    if (d.peak_rank === 1 && ['X', 'Y', 'Z'].includes(d.axis)) {
+      const k = d.axis.toLowerCase();
+      document.getElementById(`kpi-${k}`).textContent = `${d.freq_dom_hz.toFixed(2)} Hz`;
+      document.getElementById(`sub-${k}`).textContent = `SNR: ${d.snr_ratio} | Mag: ${d.fft_mag}`;
+    }
+  }
+
+  function prependRow(d) {
+    const tbody = document.getElementById('log-body');
+    const tr = document.createElement('tr');
+    const pillClass = d.route === 'PRIMARY' ? 'pill-primary' : 'pill-backup';
+    const timeShort = (d.ts_utc || '').replace('T', ' ').slice(0, 19);
+    tr.innerHTML = `
+      <td>#${d.event_id}</td>
+      <td>${timeShort}</td>
+      <td><strong>${d.axis}</strong></td>
+      <td>P${d.peak_rank}</td>
+      <td>${d.freq_dom_hz.toFixed(3)}</td>
+      <td>${d.fft_mag.toFixed(4)}</td>
+      <td>${d.snr_ratio}</td>
+      <td><span class="pill ${pillClass}">${d.route}</span></td>
+    `;
+    tbody.insertBefore(tr, tbody.firstChild);
+    while (tbody.children.length > 27) tbody.removeChild(tbody.lastChild);
+  }
+
+  async function init() {
+    const res = await fetch('/api/init');
+    const json = await res.json();
+    updateBadges(json.state);
+    json.latest_event.forEach(applyPoint);
+    [...json.history].reverse().forEach(prependRow);
+  }
+
+  function connectWS() {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.state) updateBadges(msg.state);
+      if (msg.type === 'telemetry' && msg.data) {
+        applyPoint(msg.data);
+        prependRow(msg.data);
+      }
+    };
+    ws.onclose = () => setTimeout(connectWS, 2000);
+  }
+
+  init();
+  connectWS();
+</script>
+</body>
+</html>
