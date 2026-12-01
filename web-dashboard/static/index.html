@@ -181,7 +181,8 @@
   }
 
   function connectWS() {
-    const ws = new WebSocket(`ws://${location.host}/ws`);
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${proto}//${location.host}/ws`);
     ws.onmessage = (ev) => {
       const msg = JSON.parse(ev.data);
       if (msg.state) updateBadges(msg.state);
