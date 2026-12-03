@@ -9,12 +9,16 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-PRIMARY_HOST = os.getenv("PRIMARY_HOST")
-PRIMARY_PORT = int(os.getenv("PRIMARY_PORT"))
+PRIMARY_HOST = os.getenv("PRIMARY_HOST", "192.168.122.1")
+PRIMARY_PORT = int(os.getenv("PRIMARY_PORT", 1883))
+PRIMARY_USER = os.getenv("PRIMARY_USER", "").strip()
+PRIMARY_PASS = os.getenv("PRIMARY_PASS", "")
+
 BACKUP_HOST = os.getenv("BACKUP_HOST")
-BACKUP_PORT = int(os.getenv("BACKUP_PORT"))
+BACKUP_PORT = int(os.getenv("BACKUP_PORT", 8883))
 BACKUP_USER = os.getenv("BACKUP_USER")
 BACKUP_PASS = os.getenv("BACKUP_PASS")
+
 FAILBACK_DELAY = int(os.getenv("FAILBACK_DELAY_SEC", 10))
 NODE_ID = os.getenv("NODE_ID", "node01")
 SERIAL_PORT = os.getenv("SERIAL_PORT", "/dev/ttyUSB0")
@@ -28,6 +32,7 @@ backup_online = False
 primary_recovered_at = None
 offline_buffer = deque(maxlen=500)
 
+
 def on_primary_connect(client, userdata, flags, reason_code, properties):
     global primary_online, primary_recovered_at
     if reason_code == 0:
@@ -36,15 +41,18 @@ def on_primary_connect(client, userdata, flags, reason_code, properties):
         client.publish(
             TOPIC_STATUS,
             json.dumps({"status": "online", "node": NODE_ID, "broker": "primary"}),
-            qos=1, retain=True
+            qos=1,
+            retain=True,
         )
         print(f"[PRIMARY] Tersambung! Menahan failback {FAILBACK_DELAY}s...")
+
 
 def on_primary_disconnect(client, userdata, flags, reason_code, properties):
     global primary_online, primary_recovered_at
     primary_online = False
     primary_recovered_at = None
     print(f"[PRIMARY] TERPUTUS ({reason_code}) -> Failover ke Backup!")
+
 
 def on_backup_connect(client, userdata, flags, reason_code, properties):
     global backup_online
@@ -53,30 +61,36 @@ def on_backup_connect(client, userdata, flags, reason_code, properties):
         client.publish(
             TOPIC_STATUS,
             json.dumps({"status": "online", "node": NODE_ID, "broker": "backup"}),
-            qos=1, retain=True
+            qos=1,
+            retain=True,
         )
         print("[BACKUP]  Tersambung ke EMQX Cloud (TLS 8883)!")
+
 
 def on_backup_disconnect(client, userdata, flags, reason_code, properties):
     global backup_online
     backup_online = False
     print(f"[BACKUP]  TERPUTUS dari Cloud ({reason_code})")
 
+
 lwt_payload = json.dumps({"status": "offline", "node": NODE_ID})
 
 client_primary = mqtt.Client(
     callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-    client_id=f"raspi-gw-{NODE_ID}-primary"
+    client_id=f"raspi-gw-{NODE_ID}-primary",
 )
+if PRIMARY_USER:
+    client_primary.username_pw_set(PRIMARY_USER, PRIMARY_PASS)
 client_primary.will_set(TOPIC_STATUS, payload=lwt_payload, qos=1, retain=True)
 client_primary.on_connect = on_primary_connect
 client_primary.on_disconnect = on_primary_disconnect
 
 client_backup = mqtt.Client(
     callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-    client_id=f"raspi-gw-{NODE_ID}-backup"
+    client_id=f"raspi-gw-{NODE_ID}-backup",
 )
-client_backup.username_pw_set(BACKUP_USER, BACKUP_PASS)
+if BACKUP_USER:
+    client_backup.username_pw_set(BACKUP_USER, BACKUP_PASS)
 client_backup.tls_set()
 client_backup.will_set(TOPIC_STATUS, payload=lwt_payload, qos=1, retain=True)
 client_backup.on_connect = on_backup_connect
@@ -84,9 +98,12 @@ client_backup.on_disconnect = on_backup_disconnect
 
 client_primary.reconnect_delay_set(min_delay=1, max_delay=5)
 client_primary.connect_async(PRIMARY_HOST, PRIMARY_PORT, keepalive=15)
-client_backup.connect_async(BACKUP_HOST, BACKUP_PORT, keepalive=10)
 client_primary.loop_start()
-client_backup.loop_start()
+
+if BACKUP_HOST:
+    client_backup.connect_async(BACKUP_HOST, BACKUP_PORT, keepalive=10)
+    client_backup.loop_start()
+
 
 def pilih_jalur():
     if primary_online and primary_recovered_at is not None:
@@ -96,6 +113,7 @@ def pilih_jalur():
         return "BACKUP"
     return "OFFLINE"
 
+
 def kirim_paket(rute, data_dict):
     data_dict["route"] = rute
     payload_str = json.dumps(data_dict)
@@ -103,6 +121,7 @@ def kirim_paket(rute, data_dict):
         client_primary.publish(TOPIC_TELEMETRY, payload_str, qos=1)
     elif rute == "BACKUP":
         client_backup.publish(TOPIC_TELEMETRY, payload_str, qos=1)
+
 
 def buka_serial():
     while True:
@@ -115,11 +134,15 @@ def buka_serial():
             ser.rts = False
             ser.open()
             ser.reset_input_buffer()
-            print(f"[SERIAL]  Terhubung ke {SERIAL_PORT} @ {SERIAL_BAUD} bps (Ketuk sensor >0.10g untuk trigger...)")
+            print(
+                f"[SERIAL]  Terhubung ke {SERIAL_PORT} @ {SERIAL_BAUD} bps "
+                "(Ketuk sensor >0.10g untuk trigger...)"
+            )
             return ser
         except serial.SerialException as e:
             print(f"[SERIAL]  Menunggu port {SERIAL_PORT} ({e})... coba lagi 3s")
             time.sleep(3)
+
 
 ser = buka_serial()
 event_id = 0
@@ -142,7 +165,10 @@ try:
             while offline_buffer and drained < 15:
                 paket_lama = offline_buffer.popleft()
                 kirim_paket(rute, paket_lama)
-                print(f"[DRAIN -> {rute:<7}] ev={paket_lama['event_id']} {paket_lama['axis']}-P{paket_lama['peak_rank']} (sisa: {len(offline_buffer)})")
+                print(
+                    f"[DRAIN -> {rute:<7}] ev={paket_lama['event_id']} "
+                    f"{paket_lama['axis']}-P{paket_lama['peak_rank']} (sisa: {len(offline_buffer)})"
+                )
                 drained += 1
 
         if not raw_bytes:
@@ -185,7 +211,7 @@ try:
                 "fft_mag": float(parts[4]),
                 "snr_ratio": float(parts[5]),
                 "ts_utc": datetime.now(timezone.utc).isoformat(),
-                "buffered": False
+                "buffered": False,
             }
         except ValueError:
             continue
@@ -200,7 +226,10 @@ try:
         else:
             sensor_data["buffered"] = True
             offline_buffer.append(sensor_data)
-            print(f"[BUFFER]  OFFLINE -> ev={event_id} {sensor_data['axis']}-P{sensor_data['peak_rank']} ({len(offline_buffer)}/500)")
+            print(
+                f"[BUFFER]  OFFLINE -> ev={event_id} {sensor_data['axis']}-P{sensor_data['peak_rank']} "
+                f"({len(offline_buffer)}/500)"
+            )
 
 except KeyboardInterrupt:
     print("\nMematikan gateway SHMS...")
