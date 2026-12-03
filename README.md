@@ -17,16 +17,17 @@ Full-remote telemetry pipeline for a **Structural Health Monitoring System (SHMS
                                      +-----------------+                          +---------+---------+
                                                                                   v                   v
                                                                           SQLite Database      Web Dashboard
-                                                                       (shms_telemetry.db)    (Chart.js + WSS)
+                                                                       (shms_telemetry.db)    (ISA-101 HMI + WSS)
 ```
 
 ## Key Engineering Features
 
-* **Dual-Broker Hot Standby (Auto-Failover):** Primary telemetry streams over local/VPS Mosquitto (`TCP :1883`). If the primary broker becomes unreachable, the gateway automatically fails over to **EMQX Cloud** (`TLS :8883`).
-* **In-Memory RAM Buffer:** Queues incoming serial FFT frames during network or broker transitions to prevent telemetry packet loss.
-* **Hold-Down Timer Auto-Failback:** Prevents route flapping when the primary broker recovers by waiting for a stabilization window (`FAILBACK_DELAY_SEC`) before switching traffic back.
-* **Unified Dual-Subscriber Backend:** The FastAPI service subscribes to both Primary and Backup brokers concurrently, persisting telemetry into SQLite (`shms_telemetry.db`) and pushing live updates to the browser via WebSocket (`ws://` and `wss://`).
-* **Dual Deployment Profiles:** Switch seamlessly between local laboratory testing (`.env.lab`) and 24/7 cloud deployment (`.env.vps`) without modifying application code.
+- **Dual-Broker Hot Standby (Auto-Failover):** Primary telemetry streams over local/VPS Mosquitto (`TCP :1883`). If the primary broker becomes unreachable, the gateway automatically fails over to **EMQX Cloud** (`TLS :8883`).
+- **In-Memory RAM Buffer:** Queues incoming serial FFT frames during network or broker transitions to prevent telemetry packet loss.
+- **Hold-Down Timer Auto-Failback:** Prevents route flapping when the primary broker recovers by waiting for a stabilization window (`FAILBACK_DELAY_SEC`) before switching traffic back.
+- **Unified Dual-Subscriber Backend:** The FastAPI service subscribes to both Primary and Backup brokers concurrently, persisting telemetry into SQLite (`shms_telemetry.db`) and pushing live updates to the browser via WebSocket (`ws://` and `wss://`).
+- **ISA-101 High-Performance HMI Dashboard:** Grafana-inspired dark telemetry interface featuring modal peak distribution, natural frequency shift ($\Delta f$) tracking, route diagnostics, and a built-in standalone browser preview simulator.
+- **Dual Deployment Profiles:** Switch seamlessly between local laboratory testing (`.env.lab`) and 24/7 cloud deployment (`.env.vps`) with optional primary broker authentication without modifying application code.
 
 ## Repository Structure
 
@@ -42,7 +43,7 @@ shms-dual-mqtt/
     ├── requirements.txt       # Web backend dependencies (fastapi, uvicorn, paho-mqtt)
     ├── .env.example           # Dashboard broker & database configuration template
     └── static/
-        └── index.html         # Real-time Chart.js FFT & broker status dashboard
+        └── index.html         # Grafana / ISA-101 HMI dashboard with standalone preview
 ```
 
 ## Quick Start
@@ -56,7 +57,7 @@ pip install -r requirements.txt
 
 # Choose deployment profile (.env.lab.example or .env.vps.example)
 cp .env.lab.example .env
-nano .env   # Fill in broker hosts and EMQX Cloud credentials
+nano .env   # Configure broker hosts, optional primary auth, and EMQX Cloud credentials
 
 python3 gateway_hw.py
 ```
@@ -73,3 +74,5 @@ nano .env   # Configure Mosquitto & EMQX Cloud credentials
 
 uvicorn app:app --host 0.0.0.0 --port 8000
 ```
+
+> **Tip:** Opening `web-dashboard/static/index.html` directly in a browser automatically activates the standalone UI simulator to inspect layout and failover states offline.
