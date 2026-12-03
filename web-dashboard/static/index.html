@@ -3,199 +3,1111 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SHMS Telemetry Command — Node 01</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <title>SHMS Telemetry — node01 | Grafana HMI</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
     :root {
-      --bg: #0f172a; --card: #1e293b; --border: #334155;
-      --text: #f1f5f9; --muted: #94a3b8;
-      --green: #10b981; --amber: #f59e0b; --red: #ef4444; --blue: #3b82f6;
+      /* ISA-101 & Grafana Dark Surface Palette */
+      --bg-canvas: #111217;
+      --bg-panel: #181b1f;
+      --bg-header: #1e2228;
+      --bg-hover: #22262e;
+      --border-subtle: #2b303a;
+      --border-strong: #383e4a;
+
+      /* Typography Colors (Muted Greyscale for Normal State) */
+      --text-primary: #e6e9ef;
+      --text-secondary: #9fa7b3;
+      --text-muted: #6c7380;
+
+      /* Grafana Series Palette (Desaturated) */
+      --series-x: #5794f2;
+      --series-y: #73bf69;
+      --series-z: #b877d9;
+
+      /* ISA-101 Functional Status Colors (Strictly for State/Alarm) */
+      --status-ok: #56a64b;
+      --status-ok-bg: rgba(86, 166, 75, 0.14);
+      --status-warn: #e0b400;
+      --status-warn-bg: rgba(224, 180, 0, 0.15);
+      --status-alarm: #e02f44;
+      --status-alarm-bg: rgba(224, 47, 68, 0.16);
+      --status-neutral: #6c7380;
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --font-mono: "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace;
     }
-    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
-    .container { max-width: 1180px; margin: 0 auto; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
-    h1 { margin: 0; font-size: 1.35rem; letter-spacing: 0.4px; }
-    .subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
-    .badges { display: flex; flex-wrap: wrap; gap: 10px; }
-    .badge { padding: 6px 12px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; background: var(--card); border: 1px solid var(--border); }
-    .ok { color: var(--green); border-color: rgba(16,185,129,0.4); }
-    .warn { color: var(--amber); border-color: rgba(245,158,11,0.4); }
-    .err { color: var(--red); border-color: rgba(239,68,68,0.4); }
-    .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; margin-bottom: 18px; }
-    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-    .card h2 { margin: 0 0 12px 0; font-size: 0.95rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-    .kpi { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
-    .kpi-label { font-size: 0.75rem; color: var(--muted); }
-    .kpi-val { font-size: 1.25rem; font-weight: 700; margin-top: 4px; color: var(--blue); }
-    .kpi-sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; }
-    .pill { padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.72rem; }
-    .pill-primary { background: rgba(16,185,129,0.18); color: var(--green); }
-    .pill-backup { background: rgba(245,158,11,0.18); color: var(--amber); }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Top Grafana Navigation Bar */
+    .topbar {
+      background-color: var(--bg-panel);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 8px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .breadcrumb .brand-mark {
+      width: 10px;
+      height: 10px;
+      background: var(--series-x);
+      display: inline-block;
+    }
+
+    .breadcrumb .sep {
+      color: var(--text-muted);
+    }
+
+    .breadcrumb .crumb-muted {
+      color: var(--text-secondary);
+    }
+
+    .breadcrumb .crumb-active {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .tag-spec {
+      font-size: 11px;
+      color: var(--text-secondary);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      padding: 2px 6px;
+      border-radius: 2px;
+    }
+
+    .status-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .status-cell {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      padding: 4px 8px;
+      border-radius: 2px;
+      font-size: 11px;
+    }
+
+    .status-cell .lbl {
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+
+    .status-cell .val {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .led {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--status-neutral);
+      display: inline-block;
+    }
+
+    .state-ok { border-color: rgba(86, 166, 75, 0.45); background: var(--status-ok-bg); }
+    .state-ok .led { background: var(--status-ok); }
+    .state-ok .val { color: #8cd182; }
+
+    .state-warn { border-color: rgba(224, 180, 0, 0.55); background: var(--status-warn-bg); }
+    .state-warn .led { background: var(--status-warn); }
+    .state-warn .val { color: #f5ce42; }
+
+    .state-alarm { border-color: rgba(224, 47, 68, 0.55); background: var(--status-alarm-bg); }
+    .state-alarm .led { background: var(--status-alarm); }
+    .state-alarm .val { color: #ff7383; }
+
+    /* Preview Simulator Banner (Only shown when offline / file:// preview) */
+    .sim-bar {
+      background: #1c1d24;
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 6px 16px;
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .sim-bar.visible {
+      display: flex;
+    }
+
+    .sim-info {
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sim-badge {
+      background: rgba(87, 148, 242, 0.16);
+      color: #8ab8ff;
+      border: 1px solid rgba(87, 148, 242, 0.4);
+      padding: 1px 6px;
+      border-radius: 2px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .sim-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .btn {
+      background: var(--bg-header);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      padding: 4px 10px;
+      border-radius: 2px;
+      font-size: 11px;
+      cursor: pointer;
+      font-family: var(--font-sans);
+    }
+
+    .btn:hover {
+      background: #2a2f3a;
+    }
+
+    .btn-warn {
+      border-color: rgba(224, 180, 0, 0.5);
+      color: #f5ce42;
+    }
+
+    /* Main Workspace Grid */
+    .workspace {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 12px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .row-kpi {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .row-charts {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 1024px) {
+      .row-kpi { grid-template-columns: repeat(2, 1fr); }
+      .row-charts { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 560px) {
+      .row-kpi { grid-template-columns: 1fr; }
+    }
+
+    /* Grafana Panel Component */
+    .panel {
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 2px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-head {
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 32px;
+    }
+
+    .panel-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      letter-spacing: 0.2px;
+    }
+
+    .panel-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .panel-body {
+      padding: 12px;
+      flex: 1;
+    }
+
+    /* Stat Panel (ISA-101 High-Performance HMI) */
+    .stat-main {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .stat-value {
+      font-size: 26px;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: -0.5px;
+    }
+
+    .stat-unit {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* ISA-101 Horizontal Scale Gauge */
+    .isa-bar-track {
+      height: 6px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      position: relative;
+      margin-bottom: 10px;
+    }
+
+    .isa-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--text-secondary);
+      transition: width 0.25s ease, background-color 0.25s ease;
+    }
+
+    .stat-footer {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-secondary);
+      border-top: 1px solid var(--border-subtle);
+      padding-top: 7px;
+    }
+
+    .stat-footer span strong {
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+
+    /* Telemetry Routing Summary inside 4th Stat Card */
+    .route-kv {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+
+    .route-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 5px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .route-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .route-row .k {
+      color: var(--text-muted);
+    }
+
+    /* Segmented Toggle in Panel Header */
+    .seg-group {
+      display: inline-flex;
+      border: 1px solid var(--border-subtle);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .seg-btn {
+      background: var(--bg-canvas);
+      color: var(--text-secondary);
+      border: none;
+      padding: 2px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .seg-btn.active {
+      background: var(--bg-header);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .chart-wrap {
+      position: relative;
+      height: 230px;
+      width: 100%;
+    }
+
+    /* Table Controls & Data Grid */
+    .table-tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    select.hmi-select {
+      background: var(--bg-canvas);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+      border-radius: 2px;
+      padding: 2px 6px;
+      font-size: 11px;
+      outline: none;
+    }
+
+    .table-scroll {
+      overflow-x: auto;
+      max-height: 310px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    thead th {
+      background: var(--bg-header);
+      color: var(--text-secondary);
+      font-weight: 600;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      text-align: left;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+
+    tbody td {
+      padding: 6px 12px;
+      border-bottom: 1px solid #20242c;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    tbody tr:hover {
+      background: var(--bg-hover);
+    }
+
+    .axis-tag {
+      display: inline-block;
+      width: 18px;
+      text-align: center;
+      font-weight: 600;
+      border-radius: 2px;
+      font-size: 11px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-strong);
+    }
+
+    .axis-x { color: var(--series-x); }
+    .axis-y { color: var(--series-y); }
+    .axis-z { color: var(--series-z); }
+
+    .route-pill {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 2px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .route-primary {
+      background: var(--status-ok-bg);
+      color: #8cd182;
+      border: 1px solid rgba(86, 166, 75, 0.4);
+    }
+
+    .route-backup {
+      background: var(--status-warn-bg);
+      color: #f5ce42;
+      border: 1px solid rgba(224, 180, 0, 0.45);
+    }
+
+    .buf-flag {
+      color: #f5ce42;
+      font-size: 11px;
+    }
   </style>
 </head>
 <body>
-<div class="container">
-  <header>
-    <div>
-      <h1>SHMS Structural Vibration Monitor — <span id="node-title">node01</span></h1>
-      <div class="subtitle">Edge DSP (ESP32 1kHz FFT) → Raspberry Pi Gateway → Dual-Broker MQTT</div>
+
+  <!-- Top Telemetry Status Bar -->
+  <header class="topbar">
+    <div class="breadcrumb">
+      <span class="brand-mark"></span>
+      <span class="crumb-muted">SHMS</span>
+      <span class="sep">/</span>
+      <span class="crumb-muted">Structural Telemetry</span>
+      <span class="sep">/</span>
+      <span class="crumb-active mono" id="node-title">node01</span>
+      <span class="tag-spec mono">1000 Hz · 4096-FFT</span>
     </div>
-    <div class="badges">
-      <div class="badge" id="badge-gw">GATEWAY: UNKNOWN</div>
-      <div class="badge" id="badge-route">RUTE: WAITING</div>
-      <div class="badge" id="badge-pri">PRIMARY: OFF</div>
-      <div class="badge" id="badge-bak">BACKUP CLOUD: OFF</div>
+
+    <div class="status-strip mono">
+      <div class="status-cell" id="cell-ws">
+        <span class="led"></span>
+        <span class="lbl">Link</span>
+        <span class="val" id="val-ws">INIT</span>
+      </div>
+      <div class="status-cell" id="cell-gw">
+        <span class="led"></span>
+        <span class="lbl">Gateway</span>
+        <span class="val" id="val-gw">UNKNOWN</span>
+      </div>
+      <div class="status-cell" id="cell-pri">
+        <span class="led"></span>
+        <span class="lbl">Primary :1883</span>
+        <span class="val" id="val-pri">DOWN</span>
+      </div>
+      <div class="status-cell" id="cell-bak">
+        <span class="led"></span>
+        <span class="lbl">EMQX :8883</span>
+        <span class="val" id="val-bak">DOWN</span>
+      </div>
+      <div class="status-cell" id="cell-route">
+        <span class="led"></span>
+        <span class="lbl">Active Route</span>
+        <span class="val" id="val-route">WAITING</span>
+      </div>
     </div>
   </header>
 
-  <div class="grid">
-    <div class="card">
-      <h2>Spektrum Puncak Dominan — Event #<span id="ev-num">-</span></h2>
-      <canvas id="fftChart" height="150"></canvas>
+  <!-- Standalone Preview Control Bar (Auto-hides when FastAPI backend is live) -->
+  <div class="sim-bar" id="sim-bar">
+    <div class="sim-info">
+      <span class="sim-badge mono">STANDALONE UI PREVIEW</span>
+      <span>Backend FastAPI tidak terdeteksi — menampilkan data simulasi lokal untuk inspeksi layout.</span>
     </div>
-    <div class="card">
-      <h2>Ringkasan Puncak Utama (Rank 1)</h2>
-      <div class="kpi-grid">
-        <div class="kpi"><div class="kpi-label">Sumbu X (P1)</div><div class="kpi-val" id="kpi-x">- Hz</div><div class="kpi-sub" id="sub-x">SNR: -</div></div>
-        <div class="kpi"><div class="kpi-label">Sumbu Y (P1)</div><div class="kpi-val" id="kpi-y">- Hz</div><div class="kpi-sub" id="sub-y">SNR: -</div></div>
-        <div class="kpi"><div class="kpi-label">Sumbu Z (P1)</div><div class="kpi-val" id="kpi-z">- Hz</div><div class="kpi-sub" id="sub-z">SNR: -</div></div>
+    <div class="sim-controls">
+      <button class="btn" onclick="simTriggerEvent()">+ Simulasi Ketukan Baru</button>
+      <button class="btn btn-warn" onclick="simFailover()">Simulasi Primary Putus (Failover)</button>
+      <button class="btn" onclick="simRecover()">Pulihkan Primary (Failback)</button>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+
+    <!-- Row 1: ISA-101 Primary Modal Stat Panels -->
+    <section class="row-kpi">
+      <!-- Axis X -->
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">AXIS X — DOMINANT MODE (P1)</span>
+          <span class="panel-meta mono" id="ev-tag-x">EV #--</span>
+        </div>
+        <div class="panel-body">
+          <div class="stat-main mono">
+            <span class="stat-value" id="kpi-x-freq">--.--</span>
+            <span class="stat-unit">Hz</span>
+          </div>
+          <div class="isa-bar-track">
+            <div class="isa-bar-fill" id="bar-x"></div>
+          </div>
+          <div class="stat-footer mono">
+            <span>MAG: <strong id="kpi-x-mag">-.----</strong></span>
+            <span>SNR: <strong id="kpi-x-snr">--.-</strong></span>
+          </div>
+        </div>
       </div>
-      <p style="color:var(--muted); font-size:0.8rem; margin-top:14px; line-height:1.5;">
-        Dashboard ini terhubung secara paralel ke <strong>Broker Primary</strong> dan <strong>EMQX Cloud Backup</strong>. Saat server utama dimatikan, pembaruan grafik tetap berjalan otomatis melalui jalur cadangan TLS 8883.
-      </p>
-    </div>
-  </div>
 
-  <div class="card">
-    <h2>Riwayat Telemetri Terbaru (SQLite Persistent Log)</h2>
-    <div style="overflow-x:auto;">
-      <table>
-        <thead>
-          <tr>
-            <th>Event</th><th>Waktu (UTC)</th><th>Sumbu</th><th>Rank</th>
-            <th>Frekuensi (Hz)</th><th>FFT Mag</th><th>SNR</th><th>Rute Aktif</th>
-          </tr>
-        </thead>
-        <tbody id="log-body"></tbody>
-      </table>
-    </div>
-  </div>
-</div>
+      <!-- Axis Y -->
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">AXIS Y — DOMINANT MODE (P1)</span>
+          <span class="panel-meta mono" id="ev-tag-y">EV #--</span>
+        </div>
+        <div class="panel-body">
+          <div class="stat-main mono">
+            <span class="stat-value" id="kpi-y-freq">--.--</span>
+            <span class="stat-unit">Hz</span>
+          </div>
+          <div class="isa-bar-track">
+            <div class="isa-bar-fill" id="bar-y"></div>
+          </div>
+          <div class="stat-footer mono">
+            <span>MAG: <strong id="kpi-y-mag">-.----</strong></span>
+            <span>SNR: <strong id="kpi-y-snr">--.-</strong></span>
+          </div>
+        </div>
+      </div>
 
-<script>
-  const ctx = document.getElementById('fftChart').getContext('2d');
-  const chart = new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels: ['Sumbu X', 'Sumbu Y', 'Sumbu Z'],
-      datasets: [
-        { label: 'Peak 1 (Hz)', data: [0, 0, 0], backgroundColor: '#3b82f6' },
-        { label: 'Peak 2 (Hz)', data: [0, 0, 0], backgroundColor: '#10b981' },
-        { label: 'Peak 3 (Hz)', data: [0, 0, 0], backgroundColor: '#f59e0b' }
-      ]
-    },
-    options: {
-      responsive: true,
-      scales: {
-        y: { beginAtZero: true, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } },
-        x: { grid: { display: false }, ticks: { color: '#f1f5f9' } }
+      <!-- Axis Z -->
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">AXIS Z — DOMINANT MODE (P1)</span>
+          <span class="panel-meta mono" id="ev-tag-z">EV #--</span>
+        </div>
+        <div class="panel-body">
+          <div class="stat-main mono">
+            <span class="stat-value" id="kpi-z-freq">--.--</span>
+            <span class="stat-unit">Hz</span>
+          </div>
+          <div class="isa-bar-track">
+            <div class="isa-bar-fill" id="bar-z"></div>
+          </div>
+          <div class="stat-footer mono">
+            <span>MAG: <strong id="kpi-z-mag">-.----</strong></span>
+            <span>SNR: <strong id="kpi-z-snr">--.-</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Event & Failover Diagnostics -->
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">EVENT & TRANSPORT DIAGNOSTICS</span>
+          <span class="panel-meta mono">QoS 1</span>
+        </div>
+        <div class="panel-body">
+          <div class="route-kv mono">
+            <div class="route-row">
+              <span class="k">Active Trigger</span>
+              <strong id="diag-event">Event #--</strong>
+            </div>
+            <div class="route-row">
+              <span class="k">Delivery Mode</span>
+              <strong id="diag-delivery">REAL-TIME</strong>
+            </div>
+            <div class="route-row">
+              <span class="k">Peak SNR Max</span>
+              <strong id="diag-snr">--.-</strong>
+            </div>
+            <div class="route-row">
+              <span class="k">Last Frame (UTC)</span>
+              <span id="diag-ts" style="color: var(--text-secondary);">--:--:--</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 2: Modal Spectrum & Frequency Stability Charts -->
+    <section class="row-charts">
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">MODAL PEAK DISTRIBUTION — EVENT #<span class="mono" id="chart-ev-id">--</span></span>
+          <div class="seg-group mono">
+            <button class="seg-btn active" id="btn-metric-freq" onclick="setBarMetric('freq')">FREQ (Hz)</button>
+            <button class="seg-btn" id="btn-metric-mag" onclick="setBarMetric('mag')">FFT MAG</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="chart-wrap">
+            <canvas id="modalBarChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">NATURAL FREQUENCY DRIFT (P1 HISTORY)</span>
+          <span class="panel-meta mono">Hz / Trigger Event</span>
+        </div>
+        <div class="panel-body">
+          <div class="chart-wrap">
+            <canvas id="driftLineChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 3: SQLite Persistent Frame Log -->
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title">PERSISTENT TELEMETRY FRAMES (SQLITE STORE)</span>
+        <div class="table-tools mono">
+          <select class="hmi-select" id="filter-axis" onchange="renderTable()">
+            <option value="ALL">AXIS: ALL</option>
+            <option value="X">AXIS: X</option>
+            <option value="Y">AXIS: Y</option>
+            <option value="Z">AXIS: Z</option>
+          </select>
+          <select class="hmi-select" id="filter-route" onchange="renderTable()">
+            <option value="ALL">ROUTE: ALL</option>
+            <option value="PRIMARY">PRIMARY</option>
+            <option value="BACKUP">BACKUP</option>
+          </select>
+          <span class="panel-meta" id="row-counter">0 rows</span>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Event</th>
+              <th>Timestamp (UTC)</th>
+              <th>Axis</th>
+              <th>Peak</th>
+              <th>Freq (Hz)</th>
+              <th>FFT Mag</th>
+              <th>SNR</th>
+              <th>Route</th>
+              <th>Buffer</th>
+            </tr>
+          </thead>
+          <tbody class="mono" id="log-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    let allHistory = [];
+    let latestEventRows = [];
+    let activeEventId = null;
+    let barMetric = 'freq'; // 'freq' or 'mag'
+    let isDemoMode = false;
+
+    // Chart.js Global Industrial Dark Theme
+    Chart.defaults.color = '#9fa7b3';
+    Chart.defaults.borderColor = '#262b34';
+    Chart.defaults.font.family = '"JetBrains Mono", Consolas, monospace';
+    Chart.defaults.font.size = 11;
+
+    const modalBarChart = new Chart(document.getElementById('modalBarChart').getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: ['Axis X', 'Axis Y', 'Axis Z'],
+        datasets: [
+          {
+            label: 'P1 (1st Mode)',
+            data: [0, 0, 0],
+            metaRows: [null, null, null],
+            backgroundColor: 'rgba(87, 148, 242, 0.85)',
+            borderColor: '#5794f2',
+            borderWidth: 1,
+            barPercentage: 0.72
+          },
+          {
+            label: 'P2 (2nd Mode)',
+            data: [0, 0, 0],
+            metaRows: [null, null, null],
+            backgroundColor: 'rgba(115, 191, 105, 0.8)',
+            borderColor: '#73bf69',
+            borderWidth: 1,
+            barPercentage: 0.72
+          },
+          {
+            label: 'P3 (3rd Mode)',
+            data: [0, 0, 0],
+            metaRows: [null, null, null],
+            backgroundColor: 'rgba(184, 119, 217, 0.8)',
+            borderColor: '#b877d9',
+            borderWidth: 1,
+            barPercentage: 0.72
+          }
+        ]
       },
-      plugins: { legend: { labels: { color: '#f1f5f9' } } }
-    }
-  });
-
-  let activeEventId = null;
-  let peaks = { X: [0, 0, 0], Y: [0, 0, 0], Z: [0, 0, 0] };
-
-  function updateBadges(st) {
-    if (!st) return;
-    const gw = document.getElementById('badge-gw');
-    gw.textContent = `GATEWAY: ${st.gateway_status.toUpperCase()}`;
-    gw.className = 'badge ' + (st.gateway_status === 'online' ? 'ok' : 'err');
-
-    const rt = document.getElementById('badge-route');
-    rt.textContent = `RUTE: ${st.active_route}`;
-    rt.className = 'badge ' + (st.active_route === 'PRIMARY' ? 'ok' : (st.active_route === 'BACKUP' ? 'warn' : ''));
-
-    const pri = document.getElementById('badge-pri');
-    pri.textContent = `PRIMARY: ${st.primary_connected ? 'LINKED' : 'DOWN'}`;
-    pri.className = 'badge ' + (st.primary_connected ? 'ok' : 'err');
-
-    const bak = document.getElementById('badge-bak');
-    bak.textContent = `BACKUP CLOUD: ${st.backup_connected ? 'LINKED' : 'DOWN'}`;
-    bak.className = 'badge ' + (st.backup_connected ? 'ok' : 'err');
-  }
-
-  function applyPoint(d) {
-    if (activeEventId !== d.event_id) {
-      activeEventId = d.event_id;
-      peaks = { X: [0, 0, 0], Y: [0, 0, 0], Z: [0, 0, 0] };
-      document.getElementById('ev-num').textContent = activeEventId;
-    }
-    if (peaks[d.axis] && d.peak_rank >= 1 && d.peak_rank <= 3) {
-      peaks[d.axis][d.peak_rank - 1] = d.freq_dom_hz;
-    }
-    chart.data.datasets[0].data = [peaks.X[0], peaks.Y[0], peaks.Z[0]];
-    chart.data.datasets[1].data = [peaks.X[1], peaks.Y[1], peaks.Z[1]];
-    chart.data.datasets[2].data = [peaks.X[2], peaks.Y[2], peaks.Z[2]];
-    chart.update();
-
-    if (d.peak_rank === 1 && ['X', 'Y', 'Z'].includes(d.axis)) {
-      const k = d.axis.toLowerCase();
-      document.getElementById(`kpi-${k}`).textContent = `${d.freq_dom_hz.toFixed(2)} Hz`;
-      document.getElementById(`sub-${k}`).textContent = `SNR: ${d.snr_ratio} | Mag: ${d.fft_mag}`;
-    }
-  }
-
-  function prependRow(d) {
-    const tbody = document.getElementById('log-body');
-    const tr = document.createElement('tr');
-    const pillClass = d.route === 'PRIMARY' ? 'pill-primary' : 'pill-backup';
-    const timeShort = (d.ts_utc || '').replace('T', ' ').slice(0, 19);
-    tr.innerHTML = `
-      <td>#${d.event_id}</td>
-      <td>${timeShort}</td>
-      <td><strong>${d.axis}</strong></td>
-      <td>P${d.peak_rank}</td>
-      <td>${d.freq_dom_hz.toFixed(3)}</td>
-      <td>${d.fft_mag.toFixed(4)}</td>
-      <td>${d.snr_ratio}</td>
-      <td><span class="pill ${pillClass}">${d.route}</span></td>
-    `;
-    tbody.insertBefore(tr, tbody.firstChild);
-    while (tbody.children.length > 27) tbody.removeChild(tbody.lastChild);
-  }
-
-  async function init() {
-    const res = await fetch('/api/init');
-    const json = await res.json();
-    updateBadges(json.state);
-    json.latest_event.forEach(applyPoint);
-    [...json.history].reverse().forEach(prependRow);
-  }
-
-  function connectWS() {
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${location.host}/ws`);
-    ws.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.state) updateBadges(msg.state);
-      if (msg.type === 'telemetry' && msg.data) {
-        applyPoint(msg.data);
-        prependRow(msg.data);
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 180 },
+        plugins: {
+          legend: {
+            position: 'top',
+            align: 'end',
+            labels: { boxWidth: 10, boxHeight: 10, padding: 12 }
+          },
+          tooltip: {
+            backgroundColor: '#111217',
+            borderColor: '#383e4a',
+            borderWidth: 1,
+            callbacks: {
+              label: (ctx) => {
+                const r = ctx.dataset.metaRows[ctx.dataIndex];
+                if (!r) return `${ctx.dataset.label}: No data`;
+                return `${ctx.dataset.label}: ${r.freq_dom_hz.toFixed(2)} Hz | Mag ${r.fft_mag.toFixed(4)} | SNR ${r.snr_ratio}`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: { grid: { display: false } },
+          y: {
+            beginAtZero: true,
+            title: { display: true, text: 'Frequency (Hz)', color: '#6c7380' }
+          }
+        }
       }
-    };
-    ws.onclose = () => setTimeout(connectWS, 2000);
-  }
+    });
 
-  init();
-  connectWS();
-</script>
+    const driftLineChart = new Chart(document.getElementById('driftLineChart').getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: 'X P1',
+            data: [],
+            borderColor: '#5794f2',
+            backgroundColor: '#5794f2',
+            borderWidth: 1.8,
+            pointRadius: 3,
+            tension: 0.15,
+            spanGaps: true
+          },
+          {
+            label: 'Y P1',
+            data: [],
+            borderColor: '#73bf69',
+            backgroundColor: '#73bf69',
+            borderWidth: 1.8,
+            pointRadius: 3,
+            tension: 0.15,
+            spanGaps: true
+          },
+          {
+            label: 'Z P1',
+            data: [],
+            borderColor: '#b877d9',
+            backgroundColor: '#b877d9',
+            borderWidth: 1.8,
+            pointRadius: 3,
+            tension: 0.15,
+            spanGaps: true
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 180 },
+        plugins: {
+          legend: {
+            position: 'top',
+            align: 'end',
+            labels: { boxWidth: 10, boxHeight: 2, padding: 12 }
+          },
+          tooltip: {
+            backgroundColor: '#111217',
+            borderColor: '#383e4a',
+            borderWidth: 1
+          }
+        },
+        scales: {
+          x: { grid: { display: false } },
+          y: {
+            beginAtZero: true,
+            title: { display: true, text: 'P1 Frequency (Hz)', color: '#6c7380' }
+          }
+        }
+      }
+    });
+
+    function setCellState(cellId, valId, text, stateClass) {
+      const cell = document.getElementById(cellId);
+      const val = document.getElementById(valId);
+      val.textContent = text;
+      cell.className = 'status-cell' + (stateClass ? ` ${stateClass}` : '');
+    }
+
+    function updateStatusBar(st) {
+      if (!st) return;
+      if (st.node) document.getElementById('node-title').textContent = st.node;
+
+      const gwUp = st.gateway_status === 'online';
+      setCellState('cell-gw', 'val-gw', (st.gateway_status || 'unknown').toUpperCase(), gwUp ? 'state-ok' : 'state-alarm');
+      setCellState('cell-pri', 'val-pri', st.primary_connected ? 'CONNECTED' : 'DOWN', st.primary_connected ? 'state-ok' : 'state-alarm');
+      setCellState('cell-bak', 'val-bak', st.backup_connected ? 'CONNECTED' : 'DOWN', st.backup_connected ? 'state-ok' : 'state-alarm');
+
+      const route = (st.active_route || 'WAITING').toUpperCase();
+      let routeClass = '';
+      if (route === 'PRIMARY') routeClass = 'state-ok';
+      else if (route === 'BACKUP') routeClass = 'state-warn';
+      else if (route === 'OFFLINE') routeClass = 'state-alarm';
+      setCellState('cell-route', 'val-route', route, routeClass);
+    }
+
+    function setBarMetric(mode) {
+      barMetric = mode;
+      document.getElementById('btn-metric-freq').classList.toggle('active', mode === 'freq');
+      document.getElementById('btn-metric-mag').classList.toggle('active', mode === 'mag');
+      modalBarChart.options.scales.y.title.text = mode === 'freq' ? 'Frequency (Hz)' : 'FFT Magnitude';
+      updateChartsAndKpi();
+    }
+
+    function updateChartsAndKpi() {
+      const axes = ['X', 'Y', 'Z'];
+
+      if (latestEventRows.length > 0) {
+        const last = latestEventRows[latestEventRows.length - 1];
+        document.getElementById('chart-ev-id').textContent = activeEventId;
+        document.getElementById('diag-event').textContent = `Event #${activeEventId}`;
+        document.getElementById('diag-ts').textContent = (last.ts_utc || '').replace('T', ' ').slice(0, 19);
+
+        const hasBuffered = latestEventRows.some(r => r.buffered);
+        const delivEl = document.getElementById('diag-delivery');
+        delivEl.textContent = hasBuffered ? 'BUFFER DRAINED' : 'REAL-TIME';
+        delivEl.style.color = hasBuffered ? '#f5ce42' : '#8cd182';
+
+        const maxSnr = Math.max(...latestEventRows.map(r => Number(r.snr_ratio) || 0));
+        document.getElementById('diag-snr').textContent = maxSnr.toFixed(1);
+
+        // Update Axis P1 Stat Cards
+        axes.forEach(ax => {
+          const low = ax.toLowerCase();
+          const p1 = latestEventRows.find(r => r.axis === ax && r.peak_rank === 1);
+          document.getElementById(`ev-tag-${low}`).textContent = `EV #${activeEventId}`;
+          if (p1) {
+            document.getElementById(`kpi-${low}-freq`).textContent = Number(p1.freq_dom_hz).toFixed(2);
+            document.getElementById(`kpi-${low}-mag`).textContent = Number(p1.fft_mag).toFixed(4);
+            document.getElementById(`kpi-${low}-snr`).textContent = Number(p1.snr_ratio).toFixed(1);
+
+            // ISA-101 proportional bar (scaled against 100 Hz reference window)
+            const pct = Math.min(100, Math.max(4, (Number(p1.freq_dom_hz) / 100) * 100));
+            const barEl = document.getElementById(`bar-${low}`);
+            barEl.style.width = `${pct}%`;
+            barEl.style.backgroundColor = `var(--series-${low})`;
+          }
+        });
+
+        // Update Modal Bar Chart
+        [1, 2, 3].forEach((rank, idx) => {
+          const rowsForRank = axes.map(ax => latestEventRows.find(r => r.axis === ax && r.peak_rank === rank) || null);
+          modalBarChart.data.datasets[idx].metaRows = rowsForRank;
+          modalBarChart.data.datasets[idx].data = rowsForRank.map(r => {
+            if (!r) return 0;
+            return barMetric === 'freq' ? Number(r.freq_dom_hz) : Number(r.fft_mag);
+          });
+        });
+        modalBarChart.update();
+      }
+
+      // Update P1 Frequency Drift Line Chart
+      const grouped = new Map();
+      [...allHistory].reverse().forEach(r => {
+        if (!grouped.has(r.event_id)) grouped.set(r.event_id, {});
+        if (r.peak_rank === 1) grouped.get(r.event_id)[r.axis] = Number(r.freq_dom_hz);
+      });
+      const evIds = Array.from(grouped.keys());
+      driftLineChart.data.labels = evIds.map(id => `#${id}`);
+      driftLineChart.data.datasets[0].data = evIds.map(id => grouped.get(id).X ?? null);
+      driftLineChart.data.datasets[1].data = evIds.map(id => grouped.get(id).Y ?? null);
+      driftLineChart.data.datasets[2].data = evIds.map(id => grouped.get(id).Z ?? null);
+      driftLineChart.update();
+    }
+
+    function renderTable() {
+      const axisFilter = document.getElementById('filter-axis').value;
+      const routeFilter = document.getElementById('filter-route').value;
+
+      const filtered = allHistory.filter(r => {
+        if (axisFilter !== 'ALL' && r.axis !== axisFilter) return false;
+        if (routeFilter !== 'ALL' && r.route !== routeFilter) return false;
+        return true;
+      });
+
+      document.getElementById('row-counter').textContent = `${filtered.length} rows`;
+      const tbody = document.getElementById('log-tbody');
+
+      tbody.innerHTML = filtered.slice(0, 36).map(r => {
+        const axClass = `axis-${(r.axis || '').toLowerCase()}`;
+        const routeClass = r.route === 'PRIMARY' ? 'route-primary' : 'route-backup';
+        const timeStr = (r.ts_utc || '').replace('T', ' ').slice(0, 19);
+        const bufText = r.buffered ? '<span class="buf-flag">BUFFERED</span>' : '<span style="color:var(--text-muted)">DIRECT</span>';
+
+        return `
+          <tr>
+            <td>#${r.event_id}</td>
+            <td style="color:var(--text-secondary)">${timeStr}</td>
+            <td><span class="axis-tag ${axClass}">${r.axis}</span></td>
+            <td>P${r.peak_rank}</td>
+            <td><strong>${Number(r.freq_dom_hz).toFixed(2)}</strong></td>
+            <td>${Number(r.fft_mag).toFixed(4)}</td>
+            <td>${Number(r.snr_ratio).toFixed(1)}</td>
+            <td><span class="route-pill ${routeClass}">${r.route}</span></td>
+            <td>${bufText}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function ingestTelemetry(d) {
+      allHistory.unshift(d);
+      if (allHistory.length > 72) allHistory.pop();
+
+      if (activeEventId !== d.event_id) {
+        activeEventId = d.event_id;
+        latestEventRows = [d];
+      } else {
+        const idx = latestEventRows.findIndex(r => r.axis === d.axis && r.peak_rank === d.peak_rank);
+        if (idx >= 0) latestEventRows[idx] = d;
+        else latestEventRows.push(d);
+      }
+
+      updateChartsAndKpi();
+      renderTable();
+    }
+
+    // Standalone Preview Simulator (Active only if backend is unreachable)
+    let simState = {
+      node: 'node01',
+      gateway_status: 'online',
+      active_route: 'PRIMARY',
+      primary_connected: true,
+      backup_connected: true
+    };
+    let simEventCounter = 103;
+
+    function buildSimulatedEvent(evId, route, buffered) {
+      const baseFreqs = { X: 14.65, Y: 22.46, Z: 38.09 };
+      const rows = [];
+      ['X', 'Y', 'Z'].forEach(ax => {
+        [1, 2, 3].forEach(rank => {
+          const jitter = (Math.random() - 0.5) * 0.4;
+          const freq = Number((baseFreqs[ax] * rank + jitter).toFixed(2));
+          const mag = Number((0.45 / rank + Math.random() * 0.04).toFixed(4));
+          const snr = Number((24.0 / rank + Math.random() * 2.5).toFixed(1));
+          rows.push({
+            node: 'node01',
+            event_id: evId,
+            axis: ax,
+            peak_rank: rank,
+            freq_dom_hz: freq,
+            fft_mag: mag,
+            snr_ratio: snr,
+            ts_utc: new Date().toISOString(),
+            buffered: buffered ? 1 : 0,
+            route: route
+          });
+        });
+      });
+      return rows;
+    }
+
+    function activatePreviewMode() {
+      isDemoMode = true;
+      document.getElementById('sim-bar').classList.add('visible');
+      setCellState('cell-ws', 'val-ws', 'PREVIEW', 'state-warn');
+      updateStatusBar(simState);
+
+      [101, 102, 103].forEach(ev => {
+        buildSimulatedEvent(ev, 'PRIMARY', false).forEach(ingestTelemetry);
+      });
+    }
+
+    function simTriggerEvent() {
+      simEventCounter += 1;
+      buildSimulatedEvent(simEventCounter, simState.active_route, false).forEach(ingestTelemetry);
+    }
+
+    function simFailover() {
+      simState.primary_connected = false;
+      simState.active_route = 'BACKUP';
+      updateStatusBar(simState);
+      simEventCounter += 1;
+      buildSimulatedEvent(simEventCounter, 'BACKUP', true).forEach(ingestTelemetry);
+    }
+
+    function simRecover() {
+      simState.primary_connected = true;
+      simState.active_route = 'PRIMARY';
+      updateStatusBar(simState);
+      simEventCounter += 1;
+      buildSimulatedEvent(simEventCounter, 'PRIMARY', false).forEach(ingestTelemetry);
+    }
+
+    // Live FastAPI + WebSocket Connection
+    async function init() {
+      try {
+        const res = await fetch('/api/init');
+        if (!res.ok) throw new Error('HTTP error');
+        const json = await res.json();
+
+        updateStatusBar(json.state);
+        allHistory = json.history || [];
+        latestEventRows = json.latest_event || [];
+        if (latestEventRows.length > 0) {
+          activeEventId = latestEventRows[latestEventRows.length - 1].event_id;
+        }
+        updateChartsAndKpi();
+        renderTable();
+        connectWS();
+      } catch (err) {
+        activatePreviewMode();
+      }
+    }
+
+    function connectWS() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+      ws.onopen = () => {
+        setCellState('cell-ws', 'val-ws', 'WS LIVE', 'state-ok');
+      };
+
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.state) updateStatusBar(msg.state);
+        if (msg.type === 'telemetry' && msg.data) {
+          ingestTelemetry(msg.data);
+        }
+      };
+
+      ws.onclose = () => {
+        setCellState('cell-ws', 'val-ws', 'RECONNECTING', 'state-warn');
+        setTimeout(connectWS, 2000);
+      };
+    }
+
+    init();
+  </script>
 </body>
 </html>
