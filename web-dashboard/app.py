@@ -9,21 +9,29 @@ from fastapi.responses import FileResponse
 import paho.mqtt.client as mqtt
 from dotenv import load_dotenv
 
-load_dotenv()
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 PRIMARY_HOST = os.getenv("PRIMARY_HOST", "192.168.122.1")
 PRIMARY_PORT = int(os.getenv("PRIMARY_PORT", 1883))
+PRIMARY_USER = os.getenv("PRIMARY_USER", "").strip()
+PRIMARY_PASS = os.getenv("PRIMARY_PASS", "")
+
 BACKUP_HOST = os.getenv("BACKUP_HOST")
 BACKUP_PORT = int(os.getenv("BACKUP_PORT", 8883))
-BACKUP_USER = os.getenv("BACKUP_USER")
-BACKUP_PASS = os.getenv("BACKUP_PASS")
+BACKUP_USER = os.getenv("BACKUP_USER", "").strip()
+BACKUP_PASS = os.getenv("BACKUP_PASS", "")
+
 NODE_ID = os.getenv("NODE_ID", "node01")
 
 TOPIC_TELEMETRY = f"shms/{NODE_ID}/telemetry"
 TOPIC_STATUS = f"shms/{NODE_ID}/status"
 
+DB_PATH = os.path.join(BASE_DIR, "shms_telemetry.db")
+INDEX_PATH = os.path.join(BASE_DIR, "static", "index.html")
+
 db_lock = threading.Lock()
-conn = sqlite3.connect("shms_telemetry.db", check_same_thread=False)
+conn = sqlite3.connect(DB_PATH, check_same_thread=False)
 conn.row_factory = sqlite3.Row
 conn.execute("""
     CREATE TABLE IF NOT EXISTS telemetry (
@@ -47,11 +55,12 @@ system_state = {
     "gateway_status": "unknown",
     "active_route": "WAITING",
     "primary_connected": False,
-    "backup_connected": False
+    "backup_connected": False,
 }
 
 connected_clients: set[WebSocket] = set()
 main_loop: asyncio.AbstractEventLoop | None = None
+
 
 async def broadcast(message: dict):
     dead = []
@@ -64,9 +73,11 @@ async def broadcast(message: dict):
     for ws in dead:
         connected_clients.discard(ws)
 
+
 def push_ws(message: dict):
     if main_loop and main_loop.is_running():
         asyncio.run_coroutine_threadsafe(broadcast(message), main_loop)
+
 
 def handle_mqtt_message(source: str, topic: str, payload_bytes: bytes):
     try:
@@ -101,18 +112,19 @@ def handle_mqtt_message(source: str, topic: str, payload_bytes: bytes):
                     float(data.get("snr_ratio", 0.0)),
                     data.get("ts_utc", ""),
                     1 if data.get("buffered") else 0,
-                    route
-                )
+                    route,
+                ),
             )
             conn.commit()
             data["id"] = cur.lastrowid
 
         push_ws({"type": "telemetry", "data": data, "state": dict(system_state)})
 
+
 def make_client(label: str, client_id: str):
     cli = mqtt.Client(
         callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-        client_id=client_id
+        client_id=client_id,
     )
 
     def on_connect(client, userdata, flags, reason_code, properties):
@@ -142,8 +154,13 @@ def make_client(label: str, client_id: str):
     cli.reconnect_delay_set(min_delay=1, max_delay=5)
     return cli
 
+
 client_primary = make_client("PRIMARY", f"web-dash-{NODE_ID}-primary")
+if PRIMARY_USER:
+    client_primary.username_pw_set(PRIMARY_USER, PRIMARY_PASS)
+
 client_backup = make_client("BACKUP", f"web-dash-{NODE_ID}-backup")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -154,7 +171,8 @@ async def lifespan(app: FastAPI):
     client_primary.loop_start()
 
     if BACKUP_HOST:
-        client_backup.username_pw_set(BACKUP_USER, BACKUP_PASS)
+        if BACKUP_USER:
+            client_backup.username_pw_set(BACKUP_USER, BACKUP_PASS)
         client_backup.tls_set()
         client_backup.connect_async(BACKUP_HOST, BACKUP_PORT, keepalive=15)
         client_backup.loop_start()
@@ -167,16 +185,24 @@ async def lifespan(app: FastAPI):
         client_backup.loop_stop()
         client_backup.disconnect()
 
+
 app = FastAPI(lifespan=lifespan)
+
 
 @app.get("/")
 async def index():
-    return FileResponse("static/index.html")
+    return FileResponse(INDEX_PATH)
+
 
 @app.get("/api/init")
 async def get_init():
     with db_lock:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM telemetry ORDER BY id DESC LIMIT 36").fetchall()]
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM telemetry ORDER BY id DESC LIMIT 36"
+            ).fetchall()
+        ]
     latest_event_rows = []
     if rows:
         latest_ev = rows[0]["event_id"]
@@ -186,8 +212,9 @@ async def get_init():
     return {
         "state": dict(system_state),
         "latest_event": latest_event_rows,
-        "history": rows
+        "history": rows,
     }
+
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
