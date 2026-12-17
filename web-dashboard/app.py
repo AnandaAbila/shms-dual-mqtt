@@ -8,6 +8,8 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 import paho.mqtt.client as mqtt
 from dotenv import load_dotenv
+from datetime import datetime, timezone
+
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
@@ -119,6 +121,21 @@ def handle_mqtt_message(source: str, topic: str, payload_bytes: bytes):
             data["id"] = cur.lastrowid
 
         push_ws({"type": "telemetry", "data": data, "state": dict(system_state)})
+        ts_raw = data.get("ts_utc", "")
+        if ts_raw:
+            try:
+                ts_tx = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+                if ts_tx.tzinfo is None:
+                    ts_tx = ts_tx.replace(tzinfo=timezone.utc)
+                lat_ms = (datetime.now(timezone.utc) - ts_tx).total_seconds() * 1000
+                print(
+                    f"[LATENCY] ev={data.get('event_id')} axis={data.get('axis')} "
+                    f"p={data.get('peak_rank')} route={route} "
+                    f"buf={1 if data.get('buffered') else 0} -> {lat_ms:.2f} ms",
+                    flush=True,
+                )
+            except ValueError as e:
+                print(f"[LATENCY_ERR] ts_utc={ts_raw!r} ({e})", flush=True)
 
 
 def make_client(label: str, client_id: str):
